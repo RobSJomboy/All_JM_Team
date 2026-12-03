@@ -434,11 +434,22 @@
   </div>
 </div>
 
+<!-- player photos shared with Savant Spotlight (MLB pulled its photos during the lockout) -->
+<script src="https://robsjomboy.github.io/Savant-Spotlight/photos.js"></script>
 <script>
 const API = 'https://statsapi.mlb.com/api/v1';
 const $ = id => document.getElementById(id);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-const headshot = pid => `https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png,q_auto:best,f_auto/v1/people/${pid}/headshot/67/current`;
+// MLB swapped every player photo for a home-plate graphic during the lockout. Faces come from Savant Spotlight's
+// shared list (photos.js on its Pages site): ESPN's square crop first, Baseball-Reference second. No photo = no image
+// (callers drop the <img> on error). Flip MLB_FACES back on when MLB restores photos.
+const MLB_FACES = false;
+const headshot = pid => {
+  const P = window.SS_PHOTOS, e = P?.e?.[pid], t = P?.p?.[pid];
+  if (e) return `https://a.espncdn.com/combiner/i?img=/i/headshots/mlb/players/full/${e}.png&w=200&h=200&scale=crop`;
+  if (t) return t.includes('/images/') ? `https://www.baseball-reference.com/req/${t}` : `https://www.baseball-reference.com/req/${P.req}/images/headshots/${t}.jpg`;
+  return MLB_FACES ? `https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png,q_auto:best,f_auto/v1/people/${pid}/headshot/67/current` : '';
+};
 
 const params = new URLSearchParams(location.search);
 const isOutput = params.get('output') === '1';
@@ -982,7 +993,7 @@ function paintDaisy(d) {
   $('dzName').textContent = (d.name || '').toUpperCase();
   $('dzSub').textContent = [d.team, `ALL-JM EVERY MONTH`, (d.months || []).join(' · ')].filter(Boolean).join('  ·  ');
   const im = $('dzShot');
-  if (d.pid) { im.src = headshot(d.pid); im.style.visibility = 'visible'; } else { im.removeAttribute('src'); im.style.visibility = 'hidden'; }
+  if (d.pid && headshot(d.pid)) { im.src = headshot(d.pid); im.style.visibility = 'visible'; } else { im.removeAttribute('src'); im.style.visibility = 'hidden'; }
   const f = $('dzFlower'); f.innerHTML = ''; f.appendChild(flowerNode(d.n || MONTHS.length, true, 120));
   box.style.bottom = (air.tickerY + 78 + 34) + 'px';
   box.classList.remove('visible'); void box.offsetWidth; box.classList.add('visible');
