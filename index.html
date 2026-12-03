@@ -404,6 +404,9 @@
     <label for="tickNudge" style="margin:0 0 0 8px">Nudge px</label>
     <input type="number" id="tickNudge" step="2" style="width:80px">
     <span class="sub" id="tickYNote" style="margin:0"></span>
+    <label for="tickSpeed" style="margin:0 0 0 18px">Speed</label>
+    <input type="range" id="tickSpeed" min="20" max="160" step="5" style="width:180px;accent-color:var(--gold)">
+    <span class="sub" id="tickSpeedNote" style="margin:0;min-width:64px"></span>
   </div>
 
   <div class="work">
@@ -639,6 +642,7 @@ let prefs = {
   month: 'AUGUST',
   tickerMode: 'title',     // 'bottom' | 'title'
   tickerNudge: 0,
+  tickerSpeed: 55,         // px per second the scroll moves on air
   autoDaisy: true,
   rp: false,
 };
@@ -837,7 +841,7 @@ function toggleLock(key) {
 // ── what goes on the wire: absolute state, never a toggle ─────────────────────
 let seq = Date.now();
 let air = { graphic: 'off', league: 'AL', month: '', season: '', final: false, rows: [],
-            ticker: [], tickerOn: false, tickerY: 92, tickerLabel: '', daisy: null, seq: 0 };
+            ticker: [], tickerOn: false, tickerY: 92, tickerSpeed: 55, tickerLabel: '', daisy: null, seq: 0 };
 
 function rowsFor(lg) {
   const S = slots(lg);
@@ -861,6 +865,7 @@ function publish() {
   air.ticker = tickerFor();
   air.tickerLabel = `${prefs.season} ${monthLabel(prefs.month)}`;
   air.tickerY = tickerY();
+  air.tickerSpeed = Number(prefs.tickerSpeed) || 55;
   const payload = JSON.parse(JSON.stringify(air));
   if (chan) chan.postMessage(payload);
   const body = JSON.stringify(payload);
@@ -973,10 +978,30 @@ function paintTicker(s) {
     // short lists are repeated so one copy is wider than the frame — the -50% loop needs that
     const reps = Math.max(1, Math.ceil(10 / Math.max(1, items.length)));
     for (let i = 0; i < reps * 2; i++) build();
-    track.style.animationDuration = Math.max(24, items.length * reps * 6) + 's';
+    tickerSpeed = 0;   // new track → re-time it below
   }
+  setTickerSpeed(Number(s.tickerSpeed) || 55);
   tk.classList.toggle('visible', on);
 }
+// Duration = one copy's width ÷ px/s. Changing it mid-scroll keeps the track where it is (same fraction
+// of the loop), so the scrubber can be dragged on air without the names jumping.
+let tickerSpeed = 0;
+function setTickerSpeed(pxps, force) {
+  if (!force && pxps === tickerSpeed) return;
+  const track = $('tickTrack');
+  const half = track.scrollWidth / 2;
+  if (!half) { tickerSpeed = 0; return; }
+  const anim = track.getAnimations?.()[0];
+  const oldMs = anim && Number(anim.effect.getTiming().duration);
+  const frac = anim && oldMs ? ((anim.currentTime || 0) % oldMs) / oldMs : 0;
+  const ms = Math.max(4000, half / pxps * 1000);
+  track.style.animationDuration = ms + 'ms';
+  const a2 = track.getAnimations?.()[0];
+  if (a2) a2.currentTime = frac * ms;
+  tickerSpeed = pxps;
+}
+// fonts and faces landing change the track width — re-time once they settle
+document.fonts?.ready.then(() => setTickerSpeed(tickerSpeed || Number(air.tickerSpeed) || 55, true));
 
 // ── Silver Daisy celebration ──────────────────────────────────────────────────
 let daisyId = null, daisyHideT = null;
@@ -1124,6 +1149,8 @@ function setTickerUI() {
   document.querySelectorAll('[data-tpos]').forEach(b => b.classList.toggle('on', b.dataset.tpos === prefs.tickerMode));
   $('tickNudge').value = prefs.tickerNudge || 0;
   $('tickYNote').textContent = `bottom edge at y ${1080 - tickerY()}`;
+  $('tickSpeed').value = prefs.tickerSpeed || 55;
+  $('tickSpeedNote').textContent = `${prefs.tickerSpeed || 55} px/s`;
 }
 function setMonthUI() {
   $('monthSel').value = prefs.month;
@@ -1138,6 +1165,9 @@ if (!isOutput) {
   $('tickerBtn').onclick = () => { air.tickerOn = !air.tickerOn; publish(); setTakeBtn(); };
   document.querySelectorAll('[data-tpos]').forEach(b => b.onclick = () => {
     prefs.tickerMode = b.dataset.tpos; savePrefs(); setTickerUI(); publishIfLive(); });
+  // live while dragging: local preview every move, the wire once you let go (relay/ntfy rate limits)
+  $('tickSpeed').oninput = () => { prefs.tickerSpeed = Number($('tickSpeed').value) || 55; setTickerUI(); setTickerSpeed(prefs.tickerSpeed); };
+  $('tickSpeed').onchange = () => { savePrefs(); publishIfLive(); };
   $('tickNudge').oninput = () => { prefs.tickerNudge = Number($('tickNudge').value) || 0; savePrefs(); setTickerUI(); publishIfLive(); };
   $('autoDaisy').checked = !!prefs.autoDaisy;
   $('autoDaisy').onchange = () => { prefs.autoDaisy = $('autoDaisy').checked; savePrefs(); };
