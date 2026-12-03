@@ -191,8 +191,14 @@
   @keyframes bloom{to{opacity:1;transform:none}}
   .dz-flower .flower.perfect b{box-shadow:0 0 22px rgba(243,210,122,1)}
 
-  body.layer-ticker #shell, body.layer-ticker #daisyLT, body.layer-ticker #fx{display:none}
-  body.layer-main #ticker{display:none}
+  /* the Silver Daisy card + fireworks ride with the ticker source, so they sit above everything too */
+  body.layer-ticker #shell{display:none}
+  body.layer-main #ticker, body.layer-main #daisyLT, body.layer-main #fx{display:none}
+  /* "Place card" ghost in the control's preview only */
+  #daisyLT.placing{outline:3px dashed rgba(243,210,122,.95);outline-offset:8px}
+  .preview-stage .place-grab{position:absolute;inset:0;cursor:move;display:none;z-index:2;touch-action:none}
+  .preview-stage.placing .place-grab{display:block}
+  .preview-stage.placing{box-shadow:0 0 0 2px var(--gold)}
 
   body.mode-output{background:transparent}
   body.mode-output #controls{display:none}
@@ -415,7 +421,7 @@
         <span class="k">Live Preview</span>
         <button id="previewRefresh" type="button">Refresh</button>
       </div>
-      <div class="preview-stage"><iframe id="previewFrame" title="Live preview" scrolling="no"></iframe></div>
+      <div class="preview-stage" id="previewStage"><iframe id="previewFrame" title="Live preview" scrolling="no"></iframe><div class="place-grab" id="placeGrab"></div></div>
       <h2 style="margin-top:18px" class="daisy-h">✿ Silver Daisy</h2>
       <div class="sub">on every All-JM team so far this season · name goes gold on air</div>
       <div class="whois" id="daisyList"></div>
@@ -423,6 +429,13 @@
         <label class="chk"><input type="checkbox" id="autoDaisy"> Celebrate automatically when a lock completes the sweep</label>
         <button id="daisyHide" class="btn-red" type="button" disabled>✕ Hide Daisy</button>
       </div>
+      <div class="judge-ctl" style="margin-top:10px">
+        <button id="daisyPlace" type="button">✥ Place Card</button>
+        <label for="daisyX" style="margin:0">X</label><input type="number" id="daisyX" step="10" style="width:76px">
+        <label for="daisyY" style="margin:0">Y ↑</label><input type="number" id="daisyY" step="10" style="width:76px">
+        <button id="daisyPosReset" type="button">Reset</button>
+      </div>
+      <div class="sub" id="daisyPlaceHint" style="margin-top:6px">Card + fireworks live on the Ticker URL source. Place Card shows a ghost in the preview — drag it where you want; OBS moves when you let go.</div>
     </div>
 
     <div class="slots">
@@ -643,6 +656,7 @@ let prefs = {
   tickerMode: 'title',     // 'bottom' | 'title'
   tickerNudge: 0,
   tickerSpeed: 55,         // px per second the scroll moves on air
+  daisyX: 0, daisyY: 0,    // Silver Daisy card offset from its spot centred above the ticker (Y is up)
   autoDaisy: true,
   rp: false,
 };
@@ -841,7 +855,7 @@ function toggleLock(key) {
 // ── what goes on the wire: absolute state, never a toggle ─────────────────────
 let seq = Date.now();
 let air = { graphic: 'off', league: 'AL', month: '', season: '', final: false, rows: [],
-            ticker: [], tickerOn: false, tickerY: 92, tickerSpeed: 55, tickerLabel: '', daisy: null, seq: 0 };
+            ticker: [], tickerOn: false, tickerY: 92, tickerSpeed: 55, daisyX: 0, daisyY: 0, tickerLabel: '', daisy: null, seq: 0 };
 
 function rowsFor(lg) {
   const S = slots(lg);
@@ -866,6 +880,8 @@ function publish() {
   air.tickerLabel = `${prefs.season} ${monthLabel(prefs.month)}`;
   air.tickerY = tickerY();
   air.tickerSpeed = Number(prefs.tickerSpeed) || 55;
+  air.daisyX = Number(prefs.daisyX) || 0;
+  air.daisyY = Number(prefs.daisyY) || 0;
   const payload = JSON.parse(JSON.stringify(air));
   if (chan) chan.postMessage(payload);
   const body = JSON.stringify(payload);
@@ -1008,7 +1024,7 @@ let daisyId = null, daisyHideT = null;
 function paintDaisy(d) {
   const box = $('daisyLT');
   if (!d || (d.at && Date.now() - d.at > (d.dur + 4) * 1000)) {
-    if (box.classList.contains('visible')) { box.classList.remove('visible'); }
+    if (box.classList.contains('visible') && !box.classList.contains('placing')) { box.classList.remove('visible'); }
     daisyId = null;
     return;
   }
@@ -1020,13 +1036,45 @@ function paintDaisy(d) {
   const im = $('dzShot');
   if (d.pid && headshot(d.pid)) { im.src = headshot(d.pid); im.style.visibility = 'visible'; } else { im.removeAttribute('src'); im.style.visibility = 'hidden'; }
   const f = $('dzFlower'); f.innerHTML = ''; f.appendChild(flowerNode(d.n || MONTHS.length, true, 120));
-  box.style.bottom = (air.tickerY + 78 + 34) + 'px';
+  placeDaisy(air);
+  box.classList.remove('placing');
   box.classList.remove('visible'); void box.offsetWidth; box.classList.add('visible');
   fireworks();
   clearTimeout(daisyHideT);
   daisyHideT = setTimeout(() => { if (daisyId === d.id) { box.classList.remove('visible'); daisyId = null; } },
     Math.max(2000, d.dur * 1000 - (d.at ? Math.max(0, Date.now() - d.at) : 0)));
 }
+
+// Default spot: centred, 34px above the top of the ticker — so it follows the ticker when that moves.
+function placeDaisy(s) {
+  const b = $('daisyLT');
+  b.style.bottom = ((Number(s.tickerY) || 0) + 78 + 34 + (Number(s.daisyY) || 0)) + 'px';
+  b.style.marginLeft = (-590 + (Number(s.daisyX) || 0)) + 'px';
+}
+// Ghost for placing the card. postMessage straight into the preview iframe only — never the relay or
+// the BroadcastChannel, so nothing shows up in OBS while you drag.
+if (isOutput) window.addEventListener('message', e => {
+  const m = e.data;
+  if (e.origin !== location.origin || !m || m.type !== 'daisyPlace') return;
+  air = { ...air, daisyX: m.x, daisyY: m.y };
+  placeDaisy(air);
+  const b = $('daisyLT');
+  if (m.on) {
+    if (!b.classList.contains('placing') && !daisyId) {
+      const d = m.sample || {};
+      $('dzKicker').textContent = `${d.season || ''} SILVER DAISY WINNER`.trim();
+      $('dzName').textContent = (d.name || 'Player Name').toUpperCase();
+      $('dzSub').textContent = [d.team || 'TEAM', 'ALL-JM EVERY MONTH'].join('  ·  ');
+      const im = $('dzShot');
+      if (d.pid && headshot(d.pid)) { im.src = headshot(d.pid); im.style.visibility = 'visible'; } else { im.removeAttribute('src'); im.style.visibility = 'hidden'; }
+      const f = $('dzFlower'); f.innerHTML = ''; f.appendChild(flowerNode(MONTHS.length, true, 120));
+    }
+    b.classList.add('visible', 'placing');
+  } else if (b.classList.contains('placing')) {
+    b.classList.remove('placing');
+    if (!daisyId) b.classList.remove('visible');
+  }
+});
 
 // Subtle on purpose: small sparse bursts in gold, silver and white, low alpha, gone in ~6s.
 const FX = { parts: [], raf: 0 };
@@ -1091,6 +1139,7 @@ function applyAir(s) {
     shellShown = false;
   }
   paintTicker(s);
+  placeDaisy(air);
   paintDaisy(s.daisy);
 }
 
@@ -1171,6 +1220,41 @@ if (!isOutput) {
   $('tickNudge').oninput = () => { prefs.tickerNudge = Number($('tickNudge').value) || 0; savePrefs(); setTickerUI(); publishIfLive(); };
   $('autoDaisy').checked = !!prefs.autoDaisy;
   $('autoDaisy').onchange = () => { prefs.autoDaisy = $('autoDaisy').checked; savePrefs(); };
+  // ── Place Card: drag the ghost in the preview (1 preview px = 4 frame px) ──
+  let placing = false;
+  const placeMsg = () => {
+    const f = $('previewFrame'); if (!f?.contentWindow) return;
+    const h = daisyHolders()[0];
+    f.contentWindow.postMessage({ type: 'daisyPlace', on: placing, x: Number(prefs.daisyX) || 0, y: Number(prefs.daisyY) || 0,
+      sample: h ? { name: h.name, team: h.team, pid: h.pid, season: prefs.season } : { season: prefs.season } }, location.origin);
+  };
+  const setDaisyPosUI = () => {
+    $('daisyX').value = prefs.daisyX || 0; $('daisyY').value = prefs.daisyY || 0;
+    $('daisyPlace').classList.toggle('btn-gold', placing);
+    $('daisyPlace').textContent = placing ? '✓ Done Placing' : '✥ Place Card';
+    $('previewStage').classList.toggle('placing', placing);
+  };
+  const commitPos = () => { savePrefs(); publishIfLive(); };
+  $('daisyPlace').onclick = () => { placing = !placing; setDaisyPosUI(); placeMsg(); };
+  $('previewFrame').addEventListener('load', () => setTimeout(placeMsg, 300));
+  ['daisyX', 'daisyY'].forEach(id => {
+    $(id).oninput = () => { prefs[id] = Math.round(Number($(id).value) || 0); placeMsg(); };
+    $(id).onchange = commitPos;
+  });
+  $('daisyPosReset').onclick = () => { prefs.daisyX = prefs.daisyY = 0; setDaisyPosUI(); placeMsg(); commitPos(); };
+  const grab = $('placeGrab');
+  let drag = null;
+  grab.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, ox: prefs.daisyX || 0, oy: prefs.daisyY || 0 }; grab.setPointerCapture(e.pointerId); };
+  grab.onpointermove = e => {
+    if (!drag) return;
+    const k = 1920 / ($('previewStage').clientWidth || 480);
+    prefs.daisyX = Math.round((drag.ox + (e.clientX - drag.x) * k) / 2) * 2;
+    prefs.daisyY = Math.round((drag.oy - (e.clientY - drag.y) * k) / 2) * 2;
+    setDaisyPosUI(); placeMsg();
+  };
+  grab.onpointerup = grab.onpointercancel = () => { if (!drag) return; drag = null; commitPos(); };
+  setDaisyPosUI();
+
   $('daisyHide').onclick = () => { clearTimeout(daisyTimer); air.daisy = null; $('daisyHide').disabled = true; publish(); };
 
   document.querySelectorAll('.ltab').forEach(b => b.onclick = () => {
